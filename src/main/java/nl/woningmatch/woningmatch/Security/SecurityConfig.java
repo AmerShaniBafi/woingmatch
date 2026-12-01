@@ -1,4 +1,3 @@
-
 package nl.woningmatch.woningmatch.Security;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -66,7 +65,7 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
 
-                        // Iedereen mag registreren, inloggen en een CSRF-token ophalen.
+                        // Publieke authenticatie-endpoints
                         .requestMatchers(
                                 "/api/auth/register",
                                 "/api/auth/login",
@@ -74,32 +73,38 @@ public class SecurityConfig {
                                 "/error"
                         ).permitAll()
 
-                        // Alleen ADMIN mag woningen toevoegen.
+                        // Uitloggen is ook mogelijk met een verlopen JWT
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/auth/logout"
+                        ).permitAll()
+
+                        // Alleen ADMIN mag woningen toevoegen
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/woningen"
                         ).hasRole("ADMIN")
 
-                        // Alleen ADMIN mag woningen wijzigen.
+                        // Alleen ADMIN mag woningen wijzigen
                         .requestMatchers(
                                 HttpMethod.PUT,
                                 "/api/woningen/*"
                         ).hasRole("ADMIN")
 
-                        // Alleen ADMIN mag woningen verwijderen.
+                        // Alleen ADMIN mag woningen verwijderen
                         .requestMatchers(
                                 HttpMethod.DELETE,
                                 "/api/woningen/*"
                         ).hasRole("ADMIN")
 
-                        // USER en ADMIN mogen woningen bekijken.
+                        // USER en ADMIN mogen woningen bekijken
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/woningen",
                                 "/api/woningen/*"
                         ).hasAnyRole("USER", "ADMIN")
 
-                        // Andere endpoints vereisen een ingelogde gebruiker.
+                        // Andere endpoints vereisen authenticatie
                         .anyRequest().authenticated()
                 )
 
@@ -114,6 +119,9 @@ public class SecurityConfig {
 
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())
+
+                // Eigen logout-endpoint gebruiken
+                .logout(logout -> logout.disable())
 
                 .addFilterBefore(
                         jwtFilter,
@@ -141,6 +149,7 @@ public class SecurityConfig {
                 "DELETE",
                 "OPTIONS"
         ));
+
         configuration.setAllowedHeaders(List.of(
                 "Content-Type",
                 "Authorization",

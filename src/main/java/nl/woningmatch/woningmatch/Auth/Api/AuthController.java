@@ -70,6 +70,16 @@ public class AuthController {
                 .body(toUserResponse(user));
     }
 
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout() {
+
+        return ResponseEntity.noContent()
+                .header(
+                        HttpHeaders.SET_COOKIE,
+                        cookieService.deleteJwtCookie().toString()
+                )
+                .build();
+    }
 
     @GetMapping("/me")
     public ResponseEntity<UserResponse> me(
