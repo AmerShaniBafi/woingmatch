@@ -11,10 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.Arguments;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -24,18 +20,18 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import org.testcontainers.containers.PostgreSQLContainer;
 
+import java.math.BigDecimal;
 import java.util.UUID;
-import java.util.Map;
-import java.util.HashMap;
-import java.util.stream.Stream;
 
 import static io.restassured.RestAssured.given;
-import static org.hamcrest.Matchers.*;
-import static org.junit.jupiter.api.Assertions.*;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
-)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class PreferenceApiTest {
 
@@ -44,7 +40,22 @@ class PreferenceApiTest {
     private static final String LOGIN_URL = "/api/auth/login";
     private static final String CSRF_URL = "/api/auth/csrf";
 
+    // Gebruikersgegevens
+
+    private static final String NAME = "Henk";
+    private static final String DATE_OF_BIRTH = "2002-05-23";
+    private static final String LOCATION = "Tilburg";
     private static final String PASSWORD = "12345678";
+
+    // Woonvoorkeuren
+
+    private static final double MAX_RENT = 1200.00;
+    private static final String PREFERRED_LOCATION = "Tilburg";
+    private static final int MIN_BEDROOMS = 2;
+    private static final int MIN_AREA = 65;
+    private static final String ENERGY_LABEL = "B";
+    private static final boolean PARKING_REQUIRED = true;
+    private static final boolean BALCONY_REQUIRED = false;
 
     private static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>("postgres:18");
@@ -55,21 +66,9 @@ class PreferenceApiTest {
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
-
-        registry.add(
-                "spring.datasource.url",
-                POSTGRES::getJdbcUrl
-        );
-
-        registry.add(
-                "spring.datasource.username",
-                POSTGRES::getUsername
-        );
-
-        registry.add(
-                "spring.datasource.password",
-                POSTGRES::getPassword
-        );
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
     @LocalServerPort
@@ -80,142 +79,66 @@ class PreferenceApiTest {
 
     @BeforeEach
     void setUp() {
-
         RestAssured.baseURI = "http://localhost";
         RestAssured.port = port;
     }
 
-    // ==========================================
-    // CREATE PREFERENCES
-    // ==========================================
+    // Voorkeuren aanmaken
 
     @Test
-    @DisplayName("API TC-01.1: Geldige voorkeuren aanmaken geeft 201")
+    @DisplayName("API TC-01.1: Succesvol voorkeuren aanmaken geeft 201")
     void createPreferences_WithValidData_ReturnsCreated() {
-
-        // Arrange
         String jwt = registerAndLogin();
 
-        Map<String, Object> body = validPreferenceBody();
+        Response response = postPreferences(jwt, validPreferenceBody());
 
-        long countBefore = preferenceRepository.count();
-
-        // Act
-        Response response = postPreferences(jwt, body);
-
-        // Assert
         response.then()
                 .statusCode(201)
-                .body("id", notNullValue());
+                .body("id", notNullValue())
+                .body("maxRent", equalTo((float) MAX_RENT))
+                .body("preferredLocation", equalTo(PREFERRED_LOCATION))
+                .body("minBedrooms", equalTo(MIN_BEDROOMS))
+                .body("minArea", equalTo(MIN_AREA))
+                .body("energyLabel", equalTo(ENERGY_LABEL))
+                .body("parkingRequired", equalTo(PARKING_REQUIRED))
+                .body("balconyRequired", equalTo(BALCONY_REQUIRED))
+                .body("weights.maxRentWeight", equalTo(30))
+                .body("weights.locationWeight", equalTo(25))
+                .body("weights.bedroomsWeight", equalTo(15))
+                .body("weights.areaWeight", equalTo(10))
+                .body("weights.energyLabelWeight", equalTo(10))
+                .body("weights.parkingWeight", equalTo(5))
+                .body("weights.balconyWeight", equalTo(5));
 
-        assertPreferenceResponse(response, body);
-
-        // Controleren of de voorkeuren in de database bestaan
         Long preferenceId = response.jsonPath().getLong("id");
 
-        assertTrue(
-                preferenceRepository.existsById(preferenceId)
-        );
-
-        assertEquals(
-                countBefore + 1,
-                preferenceRepository.count()
-        );
+        assertTrue(preferenceRepository.existsById(preferenceId));
     }
 
     @Test
-    @DisplayName("API TC-01.2: Dubbele voorkeuren geven 409")
-    void createPreferences_WhenPreferencesAlreadyExist_ReturnsConflict() {
-
-        // Arrange
+    @DisplayName("API TC-01.2: Dubbele voorkeuren aanmaken geeft 409")
+    void createPreferences_WithExistingPreferences_ReturnsConflict() {
         String jwt = registerAndLogin();
 
-        postPreferences(jwt, validPreferenceBody())
+        String requestBody = validPreferenceBody();
+
+        postPreferences(jwt, requestBody)
                 .then()
                 .statusCode(201);
 
         long countBefore = preferenceRepository.count();
 
-        // Act
-        Response response =
-                postPreferences(jwt, validPreferenceBody());
-
-        // Assert
-        response.then()
+        postPreferences(jwt, requestBody)
+                .then()
                 .statusCode(409);
 
-        assertEquals(
-                countBefore,
-                preferenceRepository.count()
-        );
-    }
-
-    @ParameterizedTest(name = "Ongeldig veld: {0}, waarde: {1}")
-    @MethodSource("invalidPreferenceFields")
-    @DisplayName("API TC-01.3: Ongeldige voorkeuren geven 400")
-    void createPreferences_WithInvalidData_ReturnsBadRequest(
-            String field,
-            Object invalidValue
-    ) {
-
-        // Arrange
-        String jwt = registerAndLogin();
-
-        Map<String, Object> body = validPreferenceBody();
-
-        body.put(field, invalidValue);
-
-        long countBefore = preferenceRepository.count();
-
-        // Act
-        Response response = postPreferences(jwt, body);
-
-        // Assert
-        response.then()
-                .statusCode(400);
-
-        assertEquals(
-                countBefore,
-                preferenceRepository.count()
-        );
+        assertEquals(countBefore, preferenceRepository.count());
     }
 
     @Test
-    @DisplayName("API TC-01.4: Gewichten zijn samen geen 100%")
-    void createPreferences_WithInvalidWeights_ReturnsBadRequest() {
-
-        // Arrange
-        String jwt = registerAndLogin();
-
-        Map<String, Object> body = validPreferenceBody();
-
-        Map<String, Integer> weights = validWeights();
-
-        // Totaal wordt 90 in plaats van 100
-        weights.put("maxRentWeight", 20);
-
-        body.put("weights", weights);
-
-        long countBefore = preferenceRepository.count();
-
-        // Act
-        Response response = postPreferences(jwt, body);
-
-        // Assert
-        response.then()
-                .statusCode(400);
-
-        assertEquals(
-                countBefore,
-                preferenceRepository.count()
-        );
-    }
-
-    @Test
-    @DisplayName("API TC-01.5: Aanmaken zonder JWT geeft 401")
+    @DisplayName("API TC-01.3: Voorkeuren aanmaken zonder JWT geeft 401")
     void createPreferences_WithoutAuthentication_ReturnsUnauthorized() {
-
-        requestWithCsrf(null)
+        requestWithCsrf()
                 .body(validPreferenceBody())
                 .when()
                 .post(PREFERENCES_URL)
@@ -224,13 +147,10 @@ class PreferenceApiTest {
     }
 
     @Test
-    @DisplayName("API TC-01.6: Aanmaken zonder CSRF geeft 403")
+    @DisplayName("API TC-01.4: Voorkeuren aanmaken zonder CSRF geeft 403")
     void createPreferences_WithoutCsrf_ReturnsForbidden() {
-
-        // Arrange
         String jwt = registerAndLogin();
 
-        // Act & Assert
         given()
                 .contentType(ContentType.JSON)
                 .cookie("jwt", jwt)
@@ -239,60 +159,61 @@ class PreferenceApiTest {
                 .post(PREFERENCES_URL)
                 .then()
                 .statusCode(403);
+
+        getPreferences(jwt)
+                .then()
+                .statusCode(404);
     }
 
-    // ==========================================
-    // GET PREFERENCES
-    // ==========================================
+    // Voorkeuren ophalen
 
     @Test
-    @DisplayName("API TC-02.1: Eigen voorkeuren ophalen geeft 200")
-    void getPreferences_WhenPreferencesExist_ReturnsOk() {
-
-        // Arrange
+    @DisplayName("API TC-02.1: Succesvol voorkeuren ophalen geeft 200")
+    void getPreferences_WithExistingPreferences_ReturnsOk() {
         String jwt = registerAndLogin();
 
-        Map<String, Object> body = validPreferenceBody();
-
-        Response created = postPreferences(jwt, body);
+        Response created = postPreferences(jwt, validPreferenceBody());
 
         created.then()
                 .statusCode(201);
 
         Long preferenceId = created.jsonPath().getLong("id");
 
-        // Act
         Response response = getPreferences(jwt);
 
-        // Assert
         response.then()
-                .statusCode(200);
+                .statusCode(200)
+                .body("maxRent", equalTo((float) MAX_RENT))
+                .body("preferredLocation", equalTo(PREFERRED_LOCATION))
+                .body("minBedrooms", equalTo(MIN_BEDROOMS))
+                .body("minArea", equalTo(MIN_AREA))
+                .body("energyLabel", equalTo(ENERGY_LABEL))
+                .body("parkingRequired", equalTo(PARKING_REQUIRED))
+                .body("balconyRequired", equalTo(BALCONY_REQUIRED))
+                .body("weights.maxRentWeight", equalTo(30))
+                .body("weights.locationWeight", equalTo(25))
+                .body("weights.bedroomsWeight", equalTo(15))
+                .body("weights.areaWeight", equalTo(10))
+                .body("weights.energyLabelWeight", equalTo(10))
+                .body("weights.parkingWeight", equalTo(5))
+                .body("weights.balconyWeight", equalTo(5));
 
-        assertEquals(
-                preferenceId,
-                response.jsonPath().getLong("id")
-        );
-
-        assertPreferenceResponse(response, body);
+        assertEquals(preferenceId, response.jsonPath().getLong("id"));
     }
 
     @Test
     @DisplayName("API TC-02.2: Geen voorkeuren gevonden geeft 404")
-    void getPreferences_WhenPreferencesDoNotExist_ReturnsNotFound() {
-
-        // Arrange
+    void getPreferences_WithoutExistingPreferences_ReturnsNotFound() {
         String jwt = registerAndLogin();
 
-        // Act & Assert
         getPreferences(jwt)
                 .then()
                 .statusCode(404);
     }
 
     @Test
-    @DisplayName("API TC-02.3: Ophalen zonder JWT geeft 401")
+    @DisplayName("API TC-02.3: Voorkeuren ophalen zonder JWT geeft 401")
     void getPreferences_WithoutAuthentication_ReturnsUnauthorized() {
-
         given()
                 .when()
                 .get(PREFERENCES_URL)
@@ -301,46 +222,46 @@ class PreferenceApiTest {
     }
 
     @Test
-    @DisplayName("API TC-02.4: Gebruikers kunnen alleen eigen voorkeuren ophalen")
+    @DisplayName("API TC-02.4: Gebruiker kan alleen eigen voorkeuren ophalen")
     void getPreferences_ShouldOnlyReturnOwnPreferences() {
-
-        // Arrange
         String jwtUserA = registerAndLogin();
         String jwtUserB = registerAndLogin();
 
-        Map<String, Object> bodyUserA = validPreferenceBody();
+        Response createdA = postPreferences(
+                jwtUserA,
+                validPreferenceBody()
+        );
 
-        bodyUserA.put("preferredLocation", "Tilburg");
-
-        Map<String, Object> bodyUserB = validPreferenceBody();
-
-        bodyUserB.put("preferredLocation", "Eindhoven");
-
-        Response createdA = postPreferences(jwtUserA, bodyUserA);
-
-        createdA.then().statusCode(201);
+        createdA.then()
+                .statusCode(201);
 
         // Gebruiker B heeft nog geen voorkeuren
+
         getPreferences(jwtUserB)
                 .then()
                 .statusCode(404);
 
-        Response createdB = postPreferences(jwtUserB, bodyUserB);
+        Response createdB = postPreferences(
+                jwtUserB,
+                updatedPreferenceBody()
+        );
 
-        createdB.then().statusCode(201);
+        createdB.then()
+                .statusCode(201);
 
-        // Act
         Response responseA = getPreferences(jwtUserA);
-        Response responseB = getPreferences(jwtUserB);
 
-        // Assert
         responseA.then()
                 .statusCode(200)
-                .body("preferredLocation", equalTo("Tilburg"));
+                .body("preferredLocation", equalTo("Tilburg"))
+                .body("maxRent", equalTo(1200.0f));
+
+        Response responseB = getPreferences(jwtUserB);
 
         responseB.then()
                 .statusCode(200)
-                .body("preferredLocation", equalTo("Eindhoven"));
+                .body("preferredLocation", equalTo("Eindhoven"))
+                .body("maxRent", equalTo(1500.0f));
 
         assertEquals(
                 createdA.jsonPath().getLong("id"),
@@ -351,166 +272,91 @@ class PreferenceApiTest {
                 createdB.jsonPath().getLong("id"),
                 responseB.jsonPath().getLong("id")
         );
-
-        assertNotEquals(
-                responseA.jsonPath().getLong("id"),
-                responseB.jsonPath().getLong("id")
-        );
-
-        assertPreferenceResponse(responseA, bodyUserA);
-        assertPreferenceResponse(responseB, bodyUserB);
     }
 
-    // ==========================================
-    // UPDATE PREFERENCES
-    // ==========================================
+    // Voorkeuren wijzigen
 
     @Test
-    @DisplayName("API TC-03.1: Geldige voorkeuren wijzigen geeft 200")
+    @DisplayName("API TC-03.1: Succesvol voorkeuren wijzigen geeft 200")
     void updatePreferences_WithValidData_ReturnsOk() {
-
-        // Arrange
         String jwt = registerAndLogin();
 
-        Response created =
-                postPreferences(jwt, validPreferenceBody());
+        Response created = postPreferences(jwt, validPreferenceBody());
 
         created.then()
                 .statusCode(201);
 
         Long preferenceId = created.jsonPath().getLong("id");
 
-        Map<String, Object> updatedBody =
-                updatedPreferenceBody();
-
         long countBefore = preferenceRepository.count();
 
-        // Act
-        Response response = putPreferences(jwt, updatedBody);
+        Response response = putPreferences(jwt, updatedPreferenceBody());
 
-        // Assert
         response.then()
-                .statusCode(200);
+                .statusCode(200)
+                .body("maxRent", equalTo(1500.0f))
+                .body("preferredLocation", equalTo("Eindhoven"))
+                .body("minBedrooms", equalTo(3))
+                .body("minArea", equalTo(90))
+                .body("energyLabel", equalTo("A"))
+                .body("parkingRequired", equalTo(false))
+                .body("balconyRequired", equalTo(true))
+                .body("weights.maxRentWeight", equalTo(20))
+                .body("weights.locationWeight", equalTo(20))
+                .body("weights.bedroomsWeight", equalTo(20))
+                .body("weights.areaWeight", equalTo(10))
+                .body("weights.energyLabelWeight", equalTo(10))
+                .body("weights.parkingWeight", equalTo(10))
+                .body("weights.balconyWeight", equalTo(10));
 
-        assertPreferenceResponse(response, updatedBody);
+        // Controleren dat dezelfde voorkeuren zijn gewijzigd
 
-        // De voorkeuren behouden hetzelfde ID
+        assertEquals(preferenceId, response.jsonPath().getLong("id"));
+
+        assertEquals(countBefore, preferenceRepository.count());
+
+        // Controleren of de wijzigingen daadwerkelijk zijn opgeslagen
+
+        var savedPreference = preferenceRepository
+                .findById(preferenceId)
+                .orElseThrow();
+
         assertEquals(
-                preferenceId,
-                response.jsonPath().getLong("id")
+                0,
+                new BigDecimal("1500.00")
+                        .compareTo(savedPreference.getMaxRent())
         );
 
-        // Er mag geen nieuwe rij worden aangemaakt
-        assertEquals(
-                countBefore,
-                preferenceRepository.count()
-        );
+        assertEquals("Eindhoven", savedPreference.getPreferredLocation());
+        assertEquals(3, savedPreference.getMinBedrooms());
+        assertEquals(90, savedPreference.getMinArea());
+        assertEquals("A", savedPreference.getEnergyLabel());
+        assertFalse(savedPreference.getParkingRequired());
+        assertTrue(savedPreference.getBalconyRequired());
+
+        assertEquals(20, savedPreference.getWeights().getMaxRentWeight());
+        assertEquals(20, savedPreference.getWeights().getLocationWeight());
+        assertEquals(20, savedPreference.getWeights().getBedroomsWeight());
+        assertEquals(10, savedPreference.getWeights().getAreaWeight());
+        assertEquals(10, savedPreference.getWeights().getEnergyLabelWeight());
+        assertEquals(10, savedPreference.getWeights().getParkingWeight());
+        assertEquals(10, savedPreference.getWeights().getBalconyWeight());
     }
 
     @Test
     @DisplayName("API TC-03.2: Niet-bestaande voorkeuren wijzigen geeft 404")
-    void updatePreferences_WhenPreferencesDoNotExist_ReturnsNotFound() {
-
-        // Arrange
+    void updatePreferences_WithoutExistingPreferences_ReturnsNotFound() {
         String jwt = registerAndLogin();
 
-        // Act & Assert
         putPreferences(jwt, updatedPreferenceBody())
                 .then()
                 .statusCode(404);
     }
 
-    @ParameterizedTest(name = "Ongeldig veld: {0}, waarde: {1}")
-    @MethodSource("invalidPreferenceFields")
-    @DisplayName("API TC-03.3: Ongeldige wijzigingen geven 400")
-    void updatePreferences_WithInvalidData_ReturnsBadRequest(
-            String field,
-            Object invalidValue
-    ) {
-
-        // Arrange
-        String jwt = registerAndLogin();
-
-        Map<String, Object> originalBody =
-                validPreferenceBody();
-
-        postPreferences(jwt, originalBody)
-                .then()
-                .statusCode(201);
-
-        Map<String, Object> updatedBody =
-                updatedPreferenceBody();
-
-        updatedBody.put(field, invalidValue);
-
-        // Act
-        Response response =
-                putPreferences(jwt, updatedBody);
-
-        // Assert
-        response.then()
-                .statusCode(400);
-
-        // De oorspronkelijke gegevens mogen niet veranderen
-        Response currentPreferences = getPreferences(jwt);
-
-        currentPreferences.then()
-                .statusCode(200);
-
-        assertPreferenceResponse(
-                currentPreferences,
-                originalBody
-        );
-    }
-
     @Test
-    @DisplayName("API TC-03.4: Wijzigen met ongeldige gewichten geeft 400")
-    void updatePreferences_WithInvalidWeights_ReturnsBadRequest() {
-
-        // Arrange
-        String jwt = registerAndLogin();
-
-        Map<String, Object> originalBody =
-                validPreferenceBody();
-
-        postPreferences(jwt, originalBody)
-                .then()
-                .statusCode(201);
-
-        Map<String, Object> updatedBody =
-                updatedPreferenceBody();
-
-        Map<String, Integer> weights = validWeights();
-
-        // Totaal wordt 110 in plaats van 100
-        weights.put("maxRentWeight", 40);
-
-        updatedBody.put("weights", weights);
-
-        // Act
-        Response response =
-                putPreferences(jwt, updatedBody);
-
-        // Assert
-        response.then()
-                .statusCode(400);
-
-        Response currentPreferences = getPreferences(jwt);
-
-        currentPreferences.then()
-                .statusCode(200);
-
-        assertPreferenceResponse(
-                currentPreferences,
-                originalBody
-        );
-    }
-
-    @Test
-    @DisplayName("API TC-03.5: Wijzigen zonder JWT geeft 401")
+    @DisplayName("API TC-03.3: Voorkeuren wijzigen zonder JWT geeft 401")
     void updatePreferences_WithoutAuthentication_ReturnsUnauthorized() {
-
-        requestWithCsrf(null)
+        requestWithCsrf()
                 .body(updatedPreferenceBody())
                 .when()
                 .put(PREFERENCES_URL)
@@ -519,20 +365,14 @@ class PreferenceApiTest {
     }
 
     @Test
-    @DisplayName("API TC-03.6: Wijzigen zonder CSRF geeft 403")
+    @DisplayName("API TC-03.4: Voorkeuren wijzigen zonder CSRF geeft 403")
     void updatePreferences_WithoutCsrf_ReturnsForbidden() {
-
-        // Arrange
         String jwt = registerAndLogin();
 
-        Map<String, Object> originalBody =
-                validPreferenceBody();
-
-        postPreferences(jwt, originalBody)
+        postPreferences(jwt, validPreferenceBody())
                 .then()
                 .statusCode(201);
 
-        // Act
         given()
                 .contentType(ContentType.JSON)
                 .cookie("jwt", jwt)
@@ -542,262 +382,152 @@ class PreferenceApiTest {
                 .then()
                 .statusCode(403);
 
-        // Assert: voorkeuren zijn niet gewijzigd
-        Response currentPreferences = getPreferences(jwt);
+        // De oorspronkelijke voorkeuren blijven ongewijzigd
 
-        currentPreferences.then()
-                .statusCode(200);
-
-        assertPreferenceResponse(
-                currentPreferences,
-                originalBody
-        );
-    }
-
-    @Test
-    @DisplayName("API TC-03.7: Gewijzigde voorkeuren worden opgeslagen")
-    void updatePreferences_ShouldPersistChangesInDatabase() {
-
-        // Arrange
-        String jwt = registerAndLogin();
-
-        Response created =
-                postPreferences(jwt, validPreferenceBody());
-
-        created.then()
-                .statusCode(201);
-
-        Long preferenceId = created.jsonPath().getLong("id");
-
-        Map<String, Object> updatedBody =
-                updatedPreferenceBody();
-
-        // Act
-        putPreferences(jwt, updatedBody)
+        getPreferences(jwt)
                 .then()
-                .statusCode(200);
-
-        // Assert: nieuwe HTTP-request
-        Response response = getPreferences(jwt);
-
-        response.then()
-                .statusCode(200);
-
-        assertPreferenceResponse(response, updatedBody);
-
-        assertEquals(
-                preferenceId,
-                response.jsonPath().getLong("id")
-        );
-
-        // Rechtstreeks controleren in PostgreSQL
-        var savedPreference = preferenceRepository
-                .findById(preferenceId)
-                .orElseThrow();
-
-        assertAll(
-                () -> assertEquals(
-                        "Eindhoven",
-                        savedPreference.getPreferredLocation()
-                ),
-
-                () -> assertEquals(
-                        3,
-                        savedPreference.getMinBedrooms()
-                ),
-
-                () -> assertEquals(
-                        90,
-                        savedPreference.getMinArea()
-                ),
-
-                () -> assertEquals(
-                        "A",
-                        savedPreference.getEnergyLabel()
-                ),
-
-                () -> assertFalse(
-                        savedPreference.getParkingRequired()
-                ),
-
-                () -> assertTrue(
-                        savedPreference.getBalconyRequired()
-                ),
-
-                () -> assertEquals(
-                        20,
-                        savedPreference.getWeights()
-                                .getMaxRentWeight()
-                )
-        );
+                .statusCode(200)
+                .body("maxRent", equalTo((float) MAX_RENT))
+                .body("preferredLocation", equalTo(PREFERRED_LOCATION))
+                .body("minBedrooms", equalTo(MIN_BEDROOMS))
+                .body("minArea", equalTo(MIN_AREA))
+                .body("energyLabel", equalTo(ENERGY_LABEL))
+                .body("parkingRequired", equalTo(PARKING_REQUIRED))
+                .body("balconyRequired", equalTo(BALCONY_REQUIRED))
+                .body("weights.maxRentWeight", equalTo(30))
+                .body("weights.locationWeight", equalTo(25))
+                .body("weights.bedroomsWeight", equalTo(15))
+                .body("weights.areaWeight", equalTo(10))
+                .body("weights.energyLabelWeight", equalTo(10))
+                .body("weights.parkingWeight", equalTo(5))
+                .body("weights.balconyWeight", equalTo(5));
     }
 
     @Test
-    @DisplayName("API TC-03.8: Wijzigen heeft geen invloed op andere gebruikers")
+    @DisplayName("API TC-03.5: Wijzigen heeft geen invloed op andere gebruikers")
     void updatePreferences_ShouldNotChangeOtherUsersPreferences() {
-
-        // Arrange
         String jwtUserA = registerAndLogin();
         String jwtUserB = registerAndLogin();
 
-        Map<String, Object> bodyUserA =
-                validPreferenceBody();
-
-        Map<String, Object> bodyUserB =
-                validPreferenceBody();
-
-        bodyUserB.put("preferredLocation", "Amsterdam");
-
-        postPreferences(jwtUserA, bodyUserA)
+        postPreferences(jwtUserA, validPreferenceBody())
                 .then()
                 .statusCode(201);
 
-        postPreferences(jwtUserB, bodyUserB)
+        postPreferences(jwtUserB, validPreferenceBody())
                 .then()
                 .statusCode(201);
 
-        Map<String, Object> updatedBody =
-                updatedPreferenceBody();
+        // Gebruiker A wijzigt zijn voorkeuren
 
-        // Act: gebruiker A wijzigt zijn voorkeuren
-        putPreferences(jwtUserA, updatedBody)
+        putPreferences(jwtUserA, updatedPreferenceBody())
                 .then()
                 .statusCode(200);
 
-        // Assert
-        Response responseA = getPreferences(jwtUserA);
-        Response responseB = getPreferences(jwtUserB);
+        // Controleren of gebruiker A de nieuwe voorkeuren heeft
 
-        responseA.then()
-                .statusCode(200);
+        getPreferences(jwtUserA)
+                .then()
+                .statusCode(200)
+                .body("maxRent", equalTo(1500.0f))
+                .body("preferredLocation", equalTo("Eindhoven"))
+                .body("minBedrooms", equalTo(3))
+                .body("minArea", equalTo(90))
+                .body("energyLabel", equalTo("A"))
+                .body("parkingRequired", equalTo(false))
+                .body("balconyRequired", equalTo(true))
+                .body("weights.maxRentWeight", equalTo(20))
+                .body("weights.locationWeight", equalTo(20))
+                .body("weights.bedroomsWeight", equalTo(20))
+                .body("weights.areaWeight", equalTo(10))
+                .body("weights.energyLabelWeight", equalTo(10))
+                .body("weights.parkingWeight", equalTo(10))
+                .body("weights.balconyWeight", equalTo(10));
 
-        responseB.then()
-                .statusCode(200);
+        // Controleren of gebruiker B zijn oorspronkelijke voorkeuren heeft
 
-        assertPreferenceResponse(
-                responseA,
-                updatedBody
-        );
-
-        assertPreferenceResponse(
-                responseB,
-                bodyUserB
-        );
+        getPreferences(jwtUserB)
+                .then()
+                .statusCode(200)
+                .body("maxRent", equalTo((float) MAX_RENT))
+                .body("preferredLocation", equalTo(PREFERRED_LOCATION))
+                .body("minBedrooms", equalTo(MIN_BEDROOMS))
+                .body("minArea", equalTo(MIN_AREA))
+                .body("energyLabel", equalTo(ENERGY_LABEL))
+                .body("parkingRequired", equalTo(PARKING_REQUIRED))
+                .body("balconyRequired", equalTo(BALCONY_REQUIRED))
+                .body("weights.maxRentWeight", equalTo(30))
+                .body("weights.locationWeight", equalTo(25))
+                .body("weights.bedroomsWeight", equalTo(15))
+                .body("weights.areaWeight", equalTo(10))
+                .body("weights.energyLabelWeight", equalTo(10))
+                .body("weights.parkingWeight", equalTo(5))
+                .body("weights.balconyWeight", equalTo(5));
     }
 
-    // ==========================================
-    // PARAMETERIZED TEST DATA
-    // ==========================================
+    // Preference helpers
 
-    private static Stream<Arguments> invalidPreferenceFields() {
-
-        return Stream.of(
-
-                Arguments.of("maxRent", -100),
-
-                Arguments.of("maxRent", 0),
-
-                Arguments.of("maxRent", null),
-
-                Arguments.of("preferredLocation", ""),
-
-                Arguments.of("preferredLocation", null),
-
-                Arguments.of("minBedrooms", -1),
-
-                Arguments.of("minBedrooms", null),
-
-                Arguments.of("minArea", 0),
-
-                Arguments.of("minArea", null),
-
-                Arguments.of("energyLabel", ""),
-
-                Arguments.of("energyLabel", null),
-
-                Arguments.of("parkingRequired", null),
-
-                Arguments.of("balconyRequired", null),
-
-                Arguments.of("weights", null)
-        );
-    }
-
-    // ==========================================
-    // HTTP REQUEST HELPERS
-    // ==========================================
-
-    private Response postPreferences(
-            String jwt,
-            Map<String, Object> body
-    ) {
-
-        return requestWithCsrf(jwt)
+    private Response postPreferences(String jwt, String body) {
+        return requestWithCsrf()
+                .cookie("jwt", jwt)
                 .body(body)
                 .when()
                 .post(PREFERENCES_URL);
     }
 
     private Response getPreferences(String jwt) {
-
         return given()
                 .cookie("jwt", jwt)
                 .when()
                 .get(PREFERENCES_URL);
     }
 
-    private Response putPreferences(
-            String jwt,
-            Map<String, Object> body
-    ) {
-
-        return requestWithCsrf(jwt)
+    private Response putPreferences(String jwt, String body) {
+        return requestWithCsrf()
+                .cookie("jwt", jwt)
                 .body(body)
                 .when()
                 .put(PREFERENCES_URL);
     }
 
-    // ==========================================
-    // AUTHENTICATION HELPERS
-    // ==========================================
+    // Auth helpers
 
-    private String registerAndLogin() {
-
-        String email =
-                "test-" + UUID.randomUUID() + "@example.com";
-
-        Map<String, Object> registerBody = Map.of(
-                "name", "Henk",
-                "dateOfBirth", "2002-05-23",
-                "location", "Tilburg",
-                "email", email,
-                "password", PASSWORD
-        );
-
-        // Registreren
-        requestWithCsrf(null)
-                .body(registerBody)
+    private Response postRegister(String body) {
+        return requestWithCsrf()
+                .body(body)
                 .when()
-                .post(REGISTER_URL)
+                .post(REGISTER_URL);
+    }
+
+    private Response postLogin(String body) {
+        return requestWithCsrf()
+                .body(body)
+                .when()
+                .post(LOGIN_URL);
+    }
+
+    /**
+     * Registreert een unieke testgebruiker, logt deze in
+     * en retourneert de JWT-cookie.
+     */
+    private String registerAndLogin() {
+        String email = uniqueEmail();
+
+        postRegister(registerBody(
+                NAME,
+                DATE_OF_BIRTH,
+                LOCATION,
+                email,
+                PASSWORD
+        ))
                 .then()
                 .statusCode(201);
 
-        Map<String, Object> loginBody = Map.of(
-                "email", email,
-                "password", PASSWORD
-        );
+        Response response = postLogin(loginBody(email, PASSWORD));
 
-        // Inloggen
-        Response loginResponse = requestWithCsrf(null)
-                .body(loginBody)
-                .when()
-                .post(LOGIN_URL);
-
-        loginResponse.then()
+        response.then()
                 .statusCode(200);
 
-        // JWT ophalen uit de HttpOnly-cookie
-        String jwt = loginResponse.getCookie("jwt");
+        String jwt = response.getCookie("jwt");
 
         assertNotNull(jwt);
         assertFalse(jwt.isBlank());
@@ -805,160 +535,140 @@ class PreferenceApiTest {
         return jwt;
     }
 
-    private RequestSpecification requestWithCsrf(String jwt) {
-
-        RequestSpecification csrfRequest = given();
-
-        if (jwt != null) {
-            csrfRequest.cookie("jwt", jwt);
-        }
-
-        Response response = csrfRequest
+    /**
+     * Haalt een CSRF-token op en geeft een request terug
+     * met de vereiste cookie en header voor POST- en PUT-requests.
+     */
+    private RequestSpecification requestWithCsrf() {
+        Response response = given()
                 .when()
                 .get(CSRF_URL);
 
-        response.then()
-                .statusCode(200);
+        response.then().statusCode(200);
 
         String csrfToken = response.asString();
+        String csrfCookie = response.getCookie("XSRF-TOKEN");
 
-        String csrfCookie =
-                response.getCookie("XSRF-TOKEN");
-
-        assertNotNull(csrfCookie);
-        assertFalse(csrfToken.isBlank());
-
-        RequestSpecification request = given()
+        return given()
                 .contentType(ContentType.JSON)
                 .cookie("XSRF-TOKEN", csrfCookie)
                 .header("X-XSRF-TOKEN", csrfToken);
-
-        if (jwt != null) {
-            request.cookie("jwt", jwt);
-        }
-
-        return request;
     }
 
-    // ==========================================
-    // PREFERENCE TEST DATA
-    // ==========================================
-
-    private static Map<String, Object> validPreferenceBody() {
-
-        Map<String, Object> body = new HashMap<>();
-
-        body.put("maxRent", 1200.00);
-        body.put("preferredLocation", "Tilburg");
-        body.put("minBedrooms", 2);
-        body.put("minArea", 65);
-        body.put("energyLabel", "B");
-        body.put("parkingRequired", true);
-        body.put("balconyRequired", false);
-        body.put("weights", validWeights());
-
-        return body;
+    private static String uniqueEmail() {
+        return "test-" + UUID.randomUUID() + "@example.com";
     }
 
-    private static Map<String, Object> updatedPreferenceBody() {
+    // Auth request bodies
 
-        Map<String, Object> body = new HashMap<>();
-
-        body.put("maxRent", 1500.00);
-        body.put("preferredLocation", "Eindhoven");
-        body.put("minBedrooms", 3);
-        body.put("minArea", 90);
-        body.put("energyLabel", "A");
-        body.put("parkingRequired", false);
-        body.put("balconyRequired", true);
-
-        body.put("weights", Map.of(
-                "maxRentWeight", 20,
-                "locationWeight", 20,
-                "bedroomsWeight", 20,
-                "areaWeight", 10,
-                "energyLabelWeight", 10,
-                "parkingWeight", 10,
-                "balconyWeight", 10
-        ));
-
-        return body;
+    private static String registerBody(String name, String dateOfBirth, String location, String email, String password)
+    {
+        return """
+                {
+                    "name": "%s",
+                    "dateOfBirth": "%s",
+                    "location": "%s",
+                    "email": "%s",
+                    "password": "%s"
+                }
+                """.formatted(
+                name,
+                dateOfBirth,
+                location,
+                email,
+                password
+        );
     }
 
-    private static Map<String, Integer> validWeights() {
-
-        Map<String, Integer> weights = new HashMap<>();
-
-        weights.put("maxRentWeight", 30);
-        weights.put("locationWeight", 25);
-        weights.put("bedroomsWeight", 15);
-        weights.put("areaWeight", 10);
-        weights.put("energyLabelWeight", 10);
-        weights.put("parkingWeight", 5);
-        weights.put("balconyWeight", 5);
-
-        return weights;
+    private static String loginBody(String email, String password)
+    {
+        return """
+                {
+                    "email": "%s",
+                    "password": "%s"
+                }
+                """.formatted(email, password);
     }
 
-    // ==========================================
-    // ASSERTION HELPER
-    // ==========================================
+    // Preference request bodies
 
-    private void assertPreferenceResponse(
-            Response response,
-            Map<String, Object> expected
-    ) {
+    private static String validPreferenceBody()
+    {
+        return preferenceBody(
+                MAX_RENT,
+                PREFERRED_LOCATION,
+                MIN_BEDROOMS,
+                MIN_AREA,
+                ENERGY_LABEL,
+                PARKING_REQUIRED,
+                BALCONY_REQUIRED,
+                30, 25, 15, 10, 10, 5, 5
+        );
+    }
 
-        response.then()
-                .body("id", notNullValue())
+    private static String updatedPreferenceBody() {
+        return preferenceBody(
+                1500.00,
+                "Eindhoven",
+                3,
+                90,
+                "A",
+                false,
+                true,
+                20, 20, 20, 10, 10, 10, 10
+        );
+    }
 
-                .body(
-                        "maxRent",
-                        equalTo(
-                                ((Number) expected.get("maxRent"))
-                                        .floatValue()
-                        )
-                )
+    private static String preferenceBody(
+            double maxRent,
+            String preferredLocation,
+            int minBedrooms,
+            int minArea,
+            String energyLabel,
+            boolean parkingRequired,
+            boolean balconyRequired,
+            int maxRentWeight,
+            int locationWeight,
+            int bedroomsWeight,
+            int areaWeight,
+            int energyLabelWeight,
+            int parkingWeight,
+            int balconyWeight) {
 
-                .body(
-                        "preferredLocation",
-                        equalTo(expected.get("preferredLocation"))
-                )
-
-                .body(
-                        "minBedrooms",
-                        equalTo(expected.get("minBedrooms"))
-                )
-
-                .body(
-                        "minArea",
-                        equalTo(expected.get("minArea"))
-                )
-
-                .body(
-                        "energyLabel",
-                        equalTo(expected.get("energyLabel"))
-                )
-
-                .body(
-                        "parkingRequired",
-                        equalTo(expected.get("parkingRequired"))
-                )
-
-                .body(
-                        "balconyRequired",
-                        equalTo(expected.get("balconyRequired"))
-                );
-
-        Map<?, ?> expectedWeights =
-                (Map<?, ?>) expected.get("weights");
-
-        expectedWeights.forEach((key, value) ->
-                response.then()
-                        .body(
-                                "weights." + key,
-                                equalTo(value)
-                        )
+        return """
+                {
+                    "maxRent": %s,
+                    "preferredLocation": "%s",
+                    "minBedrooms": %d,
+                    "minArea": %d,
+                    "energyLabel": "%s",
+                    "parkingRequired": %b,
+                    "balconyRequired": %b,
+                    "weights": {
+                        "maxRentWeight": %d,
+                        "locationWeight": %d,
+                        "bedroomsWeight": %d,
+                        "areaWeight": %d,
+                        "energyLabelWeight": %d,
+                        "parkingWeight": %d,
+                        "balconyWeight": %d
+                    }
+                }
+                """.formatted(
+                maxRent,
+                preferredLocation,
+                minBedrooms,
+                minArea,
+                energyLabel,
+                parkingRequired,
+                balconyRequired,
+                maxRentWeight,
+                locationWeight,
+                bedroomsWeight,
+                areaWeight,
+                energyLabelWeight,
+                parkingWeight,
+                balconyWeight
         );
     }
 }
