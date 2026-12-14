@@ -79,30 +79,38 @@ public class SecurityConfig {
                                 "/api/auth/logout"
                         ).permitAll()
 
-                        // Alleen ADMIN mag woningen toevoegen
+                        // Alleen ADMIN mag woningen en foto's toevoegen
                         .requestMatchers(
                                 HttpMethod.POST,
-                                "/api/woningen"
+                                "/api/properties",
+                                "/api/properties/*/images"
                         ).hasRole("ADMIN")
 
                         // Alleen ADMIN mag woningen wijzigen
                         .requestMatchers(
                                 HttpMethod.PUT,
-                                "/api/woningen/*"
+                                "/api/properties/*"
                         ).hasRole("ADMIN")
 
-                        // Alleen ADMIN mag woningen verwijderen
+                        // Alleen ADMIN mag woningen en foto's verwijderen
                         .requestMatchers(
                                 HttpMethod.DELETE,
-                                "/api/woningen/*"
+                                "/api/properties/*",
+                                "/api/properties/*/images/*"
                         ).hasRole("ADMIN")
 
                         // USER en ADMIN mogen woningen bekijken
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/woningen",
-                                "/api/woningen/*"
+                                "/api/properties",
+                                "/api/properties/*"
                         ).hasAnyRole("USER", "ADMIN")
+
+                        // Overige Property-endpoints blokkeren
+                        .requestMatchers(
+                                "/api/properties",
+                                "/api/properties/**"
+                        ).denyAll()
 
                         // Andere endpoints vereisen authenticatie
                         .anyRequest().authenticated()
