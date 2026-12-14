@@ -58,7 +58,6 @@ class PropertyServiceTest {
     private PropertyService propertyService;
 
 
-    // ==================== CREATE ====================
 
     @Test
     @DisplayName("Woning toevoegen met geldige gegevens")
@@ -135,9 +134,6 @@ class PropertyServiceTest {
         verify(propertyRepository).save(result);
     }
 
-
-    // ==================== GET ALL ====================
-
     @Test
     @DisplayName("Alle bestaande woningen ophalen")
     void getAllProperties_WithExistingProperties_ReturnsProperties() {
@@ -177,9 +173,6 @@ class PropertyServiceTest {
 
         verify(propertyRepository).findAll();
     }
-
-
-    // ==================== GET BY ID ====================
 
     @Test
     @DisplayName("Bestaande woning ophalen")
@@ -224,9 +217,6 @@ class PropertyServiceTest {
 
         verify(propertyRepository).findById(PROPERTY_ID);
     }
-
-
-    // ==================== UPDATE ====================
 
     @Test
     @DisplayName("Bestaande woning wijzigen met geldige gegevens")
@@ -368,9 +358,6 @@ class PropertyServiceTest {
                 .save(any(PropertyModel.class));
     }
 
-
-    // ==================== DELETE ====================
-
     @Test
     @DisplayName("Bestaande woning zonder foto's verwijderen")
     void deleteProperty_WithoutImages_DeletesProperty() {
@@ -451,9 +438,6 @@ class PropertyServiceTest {
         verify(propertyRepository, never())
                 .delete(any(PropertyModel.class));
     }
-
-
-    // ==================== INVALID TEST DATA ====================
 
     private static Stream<Arguments> invalidPropertyData() {
 
@@ -729,7 +713,7 @@ class PropertyServiceTest {
     }
 
 
-    // ==================== BOUNDARY TEST DATA ====================
+    //BOUNDARY TEST DATA
 
     private static Stream<Arguments> validBoundaryData() {
 
@@ -768,7 +752,7 @@ class PropertyServiceTest {
     }
 
 
-    // ==================== HELPER METHODS ====================
+    //HELPER METHODS
 
     private static PropertyModel validProperty() {
 

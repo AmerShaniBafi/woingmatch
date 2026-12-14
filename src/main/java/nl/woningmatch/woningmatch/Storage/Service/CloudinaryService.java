@@ -22,11 +22,8 @@ public class CloudinaryService {
         this.cloudinary = cloudinary;
     }
 
-    public UploadedImage uploadImage(
-            MultipartFile file,
-            String folder
-    ) {
-
+    public UploadedImage uploadImage(MultipartFile file, String folder)
+    {
         try {
             Map<?, ?> result = cloudinary.uploader().upload(
                     file.getBytes(),
