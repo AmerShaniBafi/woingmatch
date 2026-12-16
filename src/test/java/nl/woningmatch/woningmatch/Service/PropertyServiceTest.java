@@ -754,20 +754,9 @@ class PropertyServiceTest {
 
     //HELPER METHODS
 
-    private static PropertyModel validProperty() {
-
-        return property(
-                TITLE,
-                DESCRIPTION,
-                ADDRESS,
-                RENT,
-                LOCATION,
-                BEDROOMS,
-                AREA,
-                ENERGY_LABEL,
-                PARKING,
-                BALCONY
-        );
+    private static PropertyModel validProperty()
+    {
+        return property(TITLE, DESCRIPTION, ADDRESS, RENT, LOCATION, BEDROOMS, AREA, ENERGY_LABEL, PARKING, BALCONY);
     }
 
     private static PropertyModel updatedProperty() {
@@ -786,30 +775,8 @@ class PropertyServiceTest {
         );
     }
 
-    private static PropertyModel property(
-            String title,
-            String description,
-            String address,
-            BigDecimal rent,
-            String location,
-            Integer bedrooms,
-            Integer area,
-            String energyLabel,
-            Boolean parking,
-            Boolean balcony
-    ) {
-
-        return new PropertyModel(
-                title,
-                description,
-                address,
-                rent,
-                location,
-                bedrooms,
-                area,
-                energyLabel,
-                parking,
-                balcony
-        );
+    private static PropertyModel property(String title, String description, String address, BigDecimal rent, String location, Integer bedrooms, Integer area, String energyLabel, Boolean parking, Boolean balcony)
+    {
+        return new PropertyModel(title, description, address, rent, location, bedrooms, area, energyLabel, parking, balcony);
     }
 }
